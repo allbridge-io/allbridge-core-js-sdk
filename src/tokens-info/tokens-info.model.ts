@@ -172,6 +172,11 @@ export interface Token {
    */
   isNative?: boolean;
   /**
+   * USD price of one whole token (decimal string), refreshed with the token info: for estimates only.
+   * Optional. Defined on {@link Messenger.NEAR_INTENTS} tokens with a known price.
+   */
+  usdPrice?: string;
+  /**
    * Internal identifier for the same token across different chains.
    *
    * Used to link representations of a token deployed on multiple networks (e.g., Ethereum, BSC).

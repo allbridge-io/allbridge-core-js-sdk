@@ -33,13 +33,15 @@ export interface RawBridgeTransactionBuilder {
    * For {@link Messenger.NEAR_INTENTS}: the transaction is a plain transfer of the source tokens to a NEAR Intents deposit address.
    * {@link SendParams.nearIntentsDeposit} is used when defined, otherwise a new deposit is created
    * (to get the deposit details as well, use `nearIntents.buildSendTransaction`).
-   * `extraGas` and a non-zero `fee` are rejected. Source chains: EVM, SOL, TRX, SRB (needs the deposit memo) and SUI.
+   * A non-zero `fee` is rejected, and so is `extraGas`: it takes a second transaction, use
+   * `nearIntents.buildSendTransaction` with `extraGas`. Source chains: EVM, SOL, TRX, SRB (needs the deposit memo) and SUI.
    *
    * For {@link Messenger.LIFI_INTENTS}: the transaction of a LI.FI Intents order built by the Core API: the
    * `LifiIntentsBridge` call on EVM, an unsigned `VersionedTransaction` of the `lifi-intents-bridge` program on SOL.
    * {@link SendParams.lifiIntentsOrder} is used when defined, otherwise a new order is created
    * (to get the order details as well, use `lifiIntents.buildSendTransaction`). Sign it at once: the order is short-lived.
-   * `extraGas` and a non-zero `fee` are rejected. Source chains: EVM and SOL.
+   * A non-zero `fee` is rejected, and so is `extraGas`: it takes a second transaction, use
+   * `lifiIntents.buildSendTransaction` with `extraGas`. Source chains: EVM and SOL.
    * @param params
    * @param provider - will be used to access the network
    */
@@ -56,7 +58,7 @@ export class DefaultRawBridgeTransactionBuilder implements RawBridgeTransactionB
     private params: AllbridgeCoreSdkOptions,
     private tokenService: TokenService,
     private nearIntentsService: NearIntentsService = new DefaultNearIntentsService(api, nodeRpcUrlsConfig, params),
-    private lifiIntentsService: LifiIntentsService = new DefaultLifiIntentsService(api)
+    private lifiIntentsService: LifiIntentsService = new DefaultLifiIntentsService(api, nodeRpcUrlsConfig, params)
   ) {}
 
   async approve(a: Provider | ApproveParams, b?: ApproveParams): Promise<RawTransaction> {
@@ -88,12 +90,18 @@ export class DefaultRawBridgeTransactionBuilder implements RawBridgeTransactionB
     if (isSendParams(params)) {
       if (params.messenger === Messenger.NEAR_INTENTS) {
         assertNearIntentsSendParams(params);
-        const { rawTransaction } = await this.nearIntentsService.buildSendTransaction(params, provider);
+        const { rawTransaction } = await this.nearIntentsService.buildSendTransaction(
+          { ...params, extraGas: undefined },
+          provider
+        );
         return rawTransaction;
       }
       if (params.messenger === Messenger.LIFI_INTENTS) {
         assertLifiIntentsSendParams(params);
-        const { rawTransaction } = await this.lifiIntentsService.buildSendTransaction(params);
+        const { rawTransaction } = await this.lifiIntentsService.buildSendTransaction({
+          ...params,
+          extraGas: undefined,
+        });
         return rawTransaction;
       }
       return getChainBridgeService(

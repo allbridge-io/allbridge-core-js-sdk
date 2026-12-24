@@ -18,6 +18,9 @@ import {
 } from "../../../client/core-api/core-api.model";
 import { AllbridgeCoreClientImpl } from "../../../client/core-api/core-client-base";
 import {
+  IntentsExtraGasAmountTooHighError,
+  IntentsExtraGasAmountTooLowError,
+  IntentsExtraGasNotAvailableError,
   LifiIntentsAmountTooHighError,
   LifiIntentsAmountTooLowError,
   LifiIntentsDoesNotSupportedError,
@@ -153,6 +156,75 @@ describe("AllbridgeCoreClient", () => {
         sourceNativeTokenPrice: "1501",
       });
       scope.done();
+    });
+  });
+
+  describe("given EXTRA_GAS_* errors of the intents endpoints", () => {
+    const quote = {
+      sourceChainId: 2,
+      sourceToken: "source",
+      destinationChainId: 4,
+      destinationToken: "destination",
+      amount: "1",
+      swapType: "EXACT_INPUT" as const,
+    };
+
+    it.each([
+      {
+        path: "/near-intents/deposit",
+        create: () => api.createNearIntentsDeposit({ ...quote, recipient: "r", refundTo: "f" }),
+      },
+      {
+        path: "/lifi-intents/order",
+        create: () => api.createLifiIntentsOrder({ ...quote, recipient: "r", sender: "s" }),
+      },
+    ])("☁ $path maps them to the same typed errors", async ({ path, create }) => {
+      const failWith = (body: Record<string, string>) => {
+        nock("http://localhost").post(path).reply(400, body);
+        return create().catch((e: unknown) => e);
+      };
+
+      const notAvailable = await failWith({ code: "EXTRA_GAS_NOT_AVAILABLE", message: "Extra gas is not available" });
+      expect(notAvailable).toBeInstanceOf(IntentsExtraGasNotAvailableError);
+      expect(notAvailable).toMatchObject({ message: "Extra gas is not available" });
+
+      const tooLow = await failWith({
+        code: "EXTRA_GAS_AMOUNT_TOO_LOW",
+        message: "Too low",
+        minAmount: "100",
+        minAmountUsd: "0.1",
+      });
+      expect(tooLow).toBeInstanceOf(IntentsExtraGasAmountTooLowError);
+      expect(tooLow).toMatchObject({ minAmount: "100", minAmountUsd: "0.1" });
+
+      const tooHigh = await failWith({ code: "EXTRA_GAS_AMOUNT_TOO_HIGH", message: "Too high", maxAmountUsd: "10" });
+      expect(tooHigh).toBeInstanceOf(IntentsExtraGasAmountTooHighError);
+      expect(tooHigh).toMatchObject({ maxAmountUsd: "10" });
+    });
+
+    it("☀️ getReceiveTransactionCost passes extraGasMaxUsd through", async () => {
+      nock("http://localhost").post("/receive-fee").reply(201, { fee: "0", extraGasMaxUsd: "10" });
+
+      const actual = await api.getReceiveTransactionCost({
+        sourceChainId: 2,
+        destinationChainId: 4,
+        messenger: Messenger.NEAR_INTENTS,
+        sourceToken: "source",
+      });
+
+      expect(actual.extraGasMaxUsd).toEqual("10");
+    });
+
+    it("☀️ getChainTokens returns the tokens of one chain with usdPrice, empty for an unknown chain", async () => {
+      const response = JSON.parse(JSON.stringify(tokenInfoResponse)) as Record<string, any>;
+      response.GRL.tokens[0].usdPrice = "1.01";
+      nock("http://localhost").get("/token-info?filter=all").times(2).reply(200, response);
+
+      const tokens = await api.getChainTokens("GRL");
+
+      expect(tokens).toHaveLength(response.GRL.tokens.length);
+      expect(tokens[0]).toMatchObject({ chainSymbol: "GRL", usdPrice: "1.01" });
+      expect(await api.getChainTokens("NONE")).toEqual([]);
     });
   });
 

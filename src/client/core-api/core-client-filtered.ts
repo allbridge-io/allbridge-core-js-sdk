@@ -76,6 +76,10 @@ export class AllbridgeCoreClientFilteredImpl implements AllbridgeCoreClientFilte
     return filterAndConvertToTokenWithChainDetails(await this.client.tokens(), type, this.isStaging);
   }
 
+  async getChainTokens(chainSymbol: string): Promise<TokenWithChainDetails[]> {
+    return (await this.getChainDetailsMap("swap"))[chainSymbol]?.tokens ?? [];
+  }
+
   /** @deprecated Do not use. */
   async getPendingInfo(): Promise<PendingInfoResponse> {
     return this.client.getPendingInfo();

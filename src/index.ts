@@ -753,7 +753,12 @@ export class AllbridgeCoreSdk {
   ): Promise<ExtraGasMaxLimitResponse>;
   /**
    * Get possible limit of extra gas amount.
-   * For {@link Messenger.X_RESERVE}, {@link Messenger.NEAR_INTENTS} and {@link Messenger.LIFI_INTENTS} extra gas is not supported and zero limits are returned.
+   * For {@link Messenger.X_RESERVE} extra gas is not supported and zero limits are returned.
+   *
+   * For {@link Messenger.NEAR_INTENTS} and {@link Messenger.LIFI_INTENTS} the limits and rates are estimates from the USD prices
+   * of the token info ({@link TokenWithChainDetails.usdPrice}), with a margin for the cost of the swap; the binding amounts
+   * are those of the gas deposit, see {@link IntentsExtraGasParams}. A payment method that cannot pay for the gas is absent;
+   * zero limits are returned when the route cannot carry extra gas.
    * @param sourceChainToken selected token on the source chain
    * @param destinationChainToken selected token on the destination chain
    * @param messenger selected messenger, see {@link ActiveMessenger}

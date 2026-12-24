@@ -292,7 +292,11 @@ describe("LI.FI Intents", () => {
         getLifiIntentsQuote: jest.fn().mockResolvedValue(quoteResponse),
         createLifiIntentsOrder: jest.fn().mockResolvedValue(orderResponse),
       };
-      service = new DefaultLifiIntentsService(api as unknown as AllbridgeCoreClient);
+      service = new DefaultLifiIntentsService(
+        api as unknown as AllbridgeCoreClient,
+        new NodeRpcUrlsConfig({}),
+        testConfig
+      );
     });
 
     test("☀ getQuote defaults to EXACT_INPUT and returns float amounts", async () => {
@@ -645,7 +649,11 @@ describe("LI.FI Intents", () => {
 
     test("☀ buildSendTransaction returns the deserialized VersionedTransaction without approval", async () => {
       const api = { createLifiIntentsOrder: jest.fn().mockResolvedValue(solOrderResponse) };
-      const service = new DefaultLifiIntentsService(api as unknown as AllbridgeCoreClient);
+      const service = new DefaultLifiIntentsService(
+        api as unknown as AllbridgeCoreClient,
+        new NodeRpcUrlsConfig({}),
+        testConfig
+      );
 
       const actual = await service.buildSendTransaction(sendParams);
 
@@ -666,7 +674,11 @@ describe("LI.FI Intents", () => {
           .fn()
           .mockResolvedValue({ ...solOrderResponse, tx: { ...solOrderResponse.tx, tx: "0xdeadbeef" } }),
       };
-      const service = new DefaultLifiIntentsService(api as unknown as AllbridgeCoreClient);
+      const service = new DefaultLifiIntentsService(
+        api as unknown as AllbridgeCoreClient,
+        new NodeRpcUrlsConfig({}),
+        testConfig
+      );
 
       const error = await service.buildSendTransaction(sendParams).catch((e: unknown) => e);
 

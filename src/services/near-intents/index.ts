@@ -1,17 +1,26 @@
 import { Big } from "big.js";
-import {
-  NearIntentsDepositResponse,
-  NearIntentsQuoteRequest,
-  NearIntentsSwapType,
-} from "../../client/core-api/core-api.model";
+import { NearIntentsQuoteRequest, NearIntentsSwapType } from "../../client/core-api/core-api.model";
 import { AllbridgeCoreClient } from "../../client/core-api/core-client-base";
 import { SdkError } from "../../exceptions";
 import { AllbridgeCoreSdkOptions } from "../../index";
-import { TokenWithChainDetails } from "../../tokens-info";
 import { convertFloatAmountToInt, convertIntAmountToFloat } from "../../utils/calculation";
 import { validateAmountDecimals, validateAmountGtZero } from "../../utils/utils";
 import { getChainBridgeService } from "../bridge";
 import { NodeRpcUrlsConfig } from "../index";
+import {
+  IntentsExtraGasQuote,
+  IntentsExtraGasQuoteParams,
+  IntentsExtraGasTransaction,
+  IntentsExtraGasTransactionParams,
+} from "../intents-extra-gas/models";
+import {
+  assertExtraGasDepositActive,
+  buildExtraGasTransaction,
+  mapDepositDetails,
+  mapExtraGasDeposit,
+  resolveExtraGas,
+  toExtraGasRequest,
+} from "../intents-extra-gas/utils";
 import { Provider } from "../models";
 import {
   NearIntentsCreateDepositParams,
@@ -35,6 +44,9 @@ import { assertNearIntentsRoute } from "./utils";
  * 3. Sign and send the transaction before `deposit.deadline`.
  * 4. Optionally {@link submitDeposit} with the transaction hash to speed up the processing.
  *
+ * Extra gas (`extraGas` of {@link createDeposit} or {@link buildSendTransaction}) is a second deposit, funded with a second
+ * transaction that is sent after the main one, see {@link IntentsExtraGasTransaction}.
+ *
  * No approval is needed. Source chains: EVM, SOL, TRX, SRB and SUI (ALG and STX are not supported).
  */
 export interface NearIntentsService {
@@ -48,11 +60,37 @@ export interface NearIntentsService {
   getQuote(params: NearIntentsQuoteParams): Promise<NearIntentsQuote>;
 
   /**
+   * Fetches a quote of extra gas for display: what is paid, how much of the destination chain's native currency is received.
+   * Serves {@link Messenger.LIFI_INTENTS} routes as well: their extra gas is a NEAR Intents deposit too.
+   * The binding amounts are those of the gas deposit created with the transfer.
+   * @param params See {@link IntentsExtraGasQuoteParams}
+   * @returns {@link IntentsExtraGasQuote} with float amounts and the two tokens they are in
+   * @throws IntentsExtraGasNotAvailableError if extra gas cannot be delivered on the destination chain or paid with the
+   * chosen currency, otherwise the same errors as {@link getQuote}
+   */
+  getExtraGasQuote(params: IntentsExtraGasQuoteParams): Promise<IntentsExtraGasQuote>;
+
+  /**
+   * Builds the transfer that funds a gas deposit on its own: the second transaction of a NEAR Intents or
+   * LI.FI Intents transfer with extra gas. {@link buildSendTransaction} and `lifiIntents.buildSendTransaction` return
+   * it together with the main transaction; use this method to build it once the main transaction is on chain
+   * (a fresh Solana blockhash, Tron expiration, Stellar sequence number and Sui coins), or to build it again.
+   * @param params See {@link IntentsExtraGasTransactionParams}
+   * @param provider - will be used to access the network. Optional
+   * @returns {@link IntentsExtraGasTransaction}
+   */
+  buildExtraGasTransaction(
+    params: IntentsExtraGasTransactionParams,
+    provider?: Provider
+  ): Promise<IntentsExtraGasTransaction>;
+
+  /**
    * Creates a NEAR Intents deposit: a quote with a one-shot deposit address.
    * The deposit must be funded before its `deadline`.
    * @param params See {@link NearIntentsCreateDepositParams}
    * @returns {@link NearIntentsDeposit} with float amounts
-   * @throws the same errors as {@link getQuote}
+   * @throws the same errors as {@link getQuote}; with `extraGas` also IntentsExtraGasNotAvailableError,
+   * IntentsExtraGasAmountTooLowError or IntentsExtraGasAmountTooHighError
    */
   createDeposit(params: NearIntentsCreateDepositParams): Promise<NearIntentsDeposit>;
 
@@ -68,6 +106,7 @@ export interface NearIntentsService {
    * uses `params.nearIntentsDeposit` or creates a new deposit (`EXACT_INPUT`),
    * then a plain transfer of its `amountIn` to its deposit address
    * (a native currency transfer when the source token {@link TokenWithChainDetails.isNative | isNative}).
+   * With extra gas it also returns the transaction of the gas deposit, to be sent after the main one.
    * @param params See {@link NearIntentsSendParams}
    * @param provider - will be used to access the network. Optional
    * @returns {@link NearIntentsSendTransaction}
@@ -97,14 +136,44 @@ export class DefaultNearIntentsService implements NearIntentsService {
     };
   }
 
+  async getExtraGasQuote(params: IntentsExtraGasQuoteParams): Promise<IntentsExtraGasQuote> {
+    const extraGas = await resolveExtraGas(params, this.api);
+    const quote = await this.getQuote(extraGas);
+    return { ...quote, sourceToken: extraGas.sourceToken, destinationToken: extraGas.destinationToken };
+  }
+
+  async buildExtraGasTransaction(
+    params: IntentsExtraGasTransactionParams,
+    provider?: Provider
+  ): Promise<IntentsExtraGasTransaction> {
+    const { deposit, fromAccountAddress, afterPendingTransaction = false } = params;
+    assertExtraGasDepositActive(deposit);
+    const chainBridgeService = getChainBridgeService(
+      deposit.sourceToken.chainSymbol,
+      this.api,
+      this.nodeRpcUrlsConfig,
+      this.params,
+      provider
+    );
+    return await buildExtraGasTransaction(deposit, fromAccountAddress, chainBridgeService, afterPendingTransaction);
+  }
+
   async createDeposit(params: NearIntentsCreateDepositParams): Promise<NearIntentsDeposit> {
     const request = prepareQuoteRequest(params);
+    const { sourceToken, destinationToken } = params;
+    const extraGas =
+      params.extraGas &&
+      (await resolveExtraGas({ sourceToken, destinationToken, extraGas: params.extraGas }, this.api));
     const deposit = await this.api.createNearIntentsDeposit({
       ...request,
       recipient: params.toAccountAddress,
       refundTo: params.fromAccountAddress,
+      ...(extraGas && { extraGas: toExtraGasRequest(extraGas) }),
     });
-    return mapDeposit(deposit, params.sourceToken, params.destinationToken);
+    return {
+      ...mapDepositDetails(deposit, sourceToken, destinationToken),
+      ...(extraGas && { extraGas: mapExtraGasDeposit(deposit.extraGas, extraGas) }),
+    };
   }
 
   async submitDeposit(params: NearIntentsSubmitDepositParams): Promise<void> {
@@ -128,6 +197,9 @@ export class DefaultNearIntentsService implements NearIntentsService {
 
     let deposit: NearIntentsDeposit;
     if (params.nearIntentsDeposit) {
+      if (params.extraGas) {
+        throw new SdkError("Pass extraGas to nearIntents.createDeposit, not together with nearIntentsDeposit");
+      }
       deposit = params.nearIntentsDeposit;
       if (!convertFloatAmountToInt(deposit.amountIn, sourceToken.decimals).eq(amountInt)) {
         throw new SdkError(
@@ -142,26 +214,33 @@ export class DefaultNearIntentsService implements NearIntentsService {
         fromAccountAddress: params.fromAccountAddress,
         toAccountAddress: params.toAccountAddress,
         swapType: "EXACT_INPUT",
+        extraGas: params.extraGas,
       });
     }
     if (deposit.deadline.getTime() <= Date.now()) {
       throw new SdkError("NEAR Intents deposit deadline has passed, create a new deposit");
     }
+    assertExtraGasDepositActive(deposit.extraGas);
 
-    const rawTransaction = await getChainBridgeService(
+    const chainBridgeService = getChainBridgeService(
       sourceToken.chainSymbol,
       this.api,
       this.nodeRpcUrlsConfig,
       this.params,
       provider
-    ).buildRawTransactionTransfer({
+    );
+    const rawTransaction = await chainBridgeService.buildRawTransactionTransfer({
       amount: convertFloatAmountToInt(deposit.amountIn, sourceToken.decimals).toFixed(0),
       token: sourceToken,
       fromAccountAddress: params.fromAccountAddress,
       toAddress: deposit.depositAddress,
       memo: deposit.depositMemo,
     });
-    return { rawTransaction, deposit };
+    if (!deposit.extraGas) {
+      return { rawTransaction, deposit };
+    }
+    const extraGas = await buildExtraGasTransaction(deposit.extraGas, params.fromAccountAddress, chainBridgeService);
+    return { rawTransaction, deposit, extraGas };
   }
 }
 
@@ -179,22 +258,5 @@ function prepareQuoteRequest(params: NearIntentsQuoteParams): NearIntentsQuoteRe
     destinationToken: destinationToken.tokenAddress,
     amount: convertFloatAmountToInt(params.amount, amountDecimals).toFixed(0),
     swapType,
-  };
-}
-
-function mapDeposit(
-  deposit: NearIntentsDepositResponse,
-  sourceToken: TokenWithChainDetails,
-  destinationToken: TokenWithChainDetails
-): NearIntentsDeposit {
-  return {
-    depositAddress: deposit.depositAddress,
-    depositMemo: deposit.depositMemo,
-    amountIn: convertIntAmountToFloat(deposit.amountIn, sourceToken.decimals).toFixed(),
-    amountOut: convertIntAmountToFloat(deposit.amountOut, destinationToken.decimals).toFixed(),
-    minAmountOut: convertIntAmountToFloat(deposit.minAmountOut, destinationToken.decimals).toFixed(),
-    deadline: new Date(deposit.deadline),
-    timeWhenInactive: deposit.timeWhenInactive ? new Date(deposit.timeWhenInactive) : undefined,
-    timeEstimate: deposit.timeEstimate,
   };
 }

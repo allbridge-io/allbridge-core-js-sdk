@@ -2,6 +2,7 @@ import {
   ChainDetailsMapWithFlags,
   PoolInfoMap,
   PoolKeyObject,
+  TokenWithChainDetails,
   TokenWithChainDetailsWithFlags,
 } from "../../tokens-info";
 import { ApiClient } from "./api-client";
@@ -30,6 +31,11 @@ export interface AllbridgeCoreClientParams {
 }
 
 export interface AllbridgeCoreClient {
+  /**
+   * Tokens of the chain, from the cached token info; empty for an unknown chain.
+   */
+  getChainTokens(chainSymbol: string): Promise<TokenWithChainDetails[]>;
+
   /** @deprecated Do not use. */
   getPendingInfo(): Promise<PendingInfoResponse>;
 
@@ -80,6 +86,10 @@ export class AllbridgeCoreClientImpl implements AllbridgeCoreClientWithPoolInfo 
   async tokens(): Promise<TokenWithChainDetailsWithFlags[]> {
     const map = await this.getChainDetailsMap();
     return Object.values(map).flatMap((chainDetails) => chainDetails.tokens);
+  }
+
+  async getChainTokens(chainSymbol: string): Promise<TokenWithChainDetails[]> {
+    return (await this.getChainDetailsMap())[chainSymbol]?.tokens ?? [];
   }
 
   /** @deprecated Do not use. */

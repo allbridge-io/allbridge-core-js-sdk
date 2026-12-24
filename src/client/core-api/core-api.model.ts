@@ -84,6 +84,10 @@ export interface TokenDTO {
    */
   isNative?: boolean;
   /**
+   * USD price of one whole token (decimal string). Only on NEAR Intents tokens with a known price.
+   */
+  usdPrice?: string;
+  /**
    * Optional: the current Core API always returns all tokens and omits the flags,
    * in which case every token is treated as `swap: true, pool: false`.
    */
@@ -233,6 +237,11 @@ export interface ReceiveTransactionCostResponse {
   sourceNativeTokenPrice: string;
   abrExchangeRate?: string;
   adminFeeShareWithExtras?: string;
+  /**
+   * {@link Messenger.NEAR_INTENTS} and {@link Messenger.LIFI_INTENTS} only: the most extra gas may cost, USD
+   * (decimal string). Absent when the route cannot carry extra gas.
+   */
+  extraGasMaxUsd?: string;
 }
 
 /**
@@ -274,12 +283,33 @@ export interface NearIntentsQuoteResponse {
   amountOutUsd?: string;
 }
 
+/**
+ * Extra gas of a NEAR Intents deposit or a LI.FI Intents order: a second NEAR Intents deposit that delivers
+ * the destination chain's native token to the same recipient.
+ */
+export interface IntentsExtraGasRequest {
+  /**
+   * Integer amount: in {@link sourceToken} units for `EXACT_INPUT` (paid on top of the main amount),
+   * in destination native token units for `EXACT_OUTPUT`.
+   */
+  amount: string;
+  /** Source chain token that pays for the gas; the main source token by default */
+  sourceToken?: string;
+  /** `EXACT_INPUT` by default */
+  swapType?: NearIntentsSwapType;
+}
+
 export interface NearIntentsDepositRequest extends NearIntentsQuoteRequest {
   recipient: string;
   refundTo: string;
+  /** All or nothing: the request fails with an `EXTRA_GAS_*` code when the gas deposit cannot be created */
+  extraGas?: IntentsExtraGasRequest;
 }
 
-export interface NearIntentsDepositResponse {
+/**
+ * One NEAR Intents deposit: the main one or the gas deposit.
+ */
+export interface NearIntentsDepositDetailsDTO {
   depositAddress: string;
   depositMemo?: string;
   /** Integer amount in source token units */
@@ -296,6 +326,11 @@ export interface NearIntentsDepositResponse {
   timeEstimate: number;
 }
 
+export interface NearIntentsDepositResponse extends NearIntentsDepositDetailsDTO {
+  /** The gas deposit, only when requested; amounts out are in destination native token units */
+  extraGas?: NearIntentsDepositDetailsDTO;
+}
+
 export interface NearIntentsSubmitDepositRequest {
   depositAddress: string;
   depositMemo?: string;
@@ -303,15 +338,30 @@ export interface NearIntentsSubmitDepositRequest {
 }
 
 /**
+ * Error codes of the `extraGas` part of a NEAR Intents deposit or a LI.FI Intents order request (HTTP 400 bodies).
+ */
+export type IntentsExtraGasErrorCode =
+  | "EXTRA_GAS_NOT_AVAILABLE"
+  | "EXTRA_GAS_AMOUNT_TOO_LOW"
+  | "EXTRA_GAS_AMOUNT_TOO_HIGH";
+
+/**
  * Error codes of the Core API NEAR Intents endpoints (HTTP 400 and 502 bodies).
  */
-export type NearIntentsErrorCode = "AMOUNT_TOO_LOW" | "NO_LIQUIDITY" | "FAILED_TO_GET_QUOTE" | "UPSTREAM_ERROR";
+export type NearIntentsErrorCode =
+  | "AMOUNT_TOO_LOW"
+  | "NO_LIQUIDITY"
+  | "FAILED_TO_GET_QUOTE"
+  | "UPSTREAM_ERROR"
+  | IntentsExtraGasErrorCode;
 
 export interface NearIntentsErrorResponse {
   code: NearIntentsErrorCode;
   message: string;
   minAmount?: string;
   minAmountUsd?: string;
+  /** `EXTRA_GAS_AMOUNT_TOO_HIGH`: the most a gas deposit may cost, USD */
+  maxAmountUsd?: string;
 }
 
 /**
@@ -356,6 +406,8 @@ export interface LifiIntentsOrderRequest extends LifiIntentsQuoteRequest {
   recipient: string;
   /** `core` by default */
   app?: LifiIntentsApp;
+  /** All or nothing: the request fails with an `EXTRA_GAS_*` code when the gas deposit cannot be created */
+  extraGas?: IntentsExtraGasRequest;
 }
 
 export interface LifiIntentsApprovalDTO {
@@ -389,6 +441,8 @@ export interface LifiIntentsOrderResponse extends LifiIntentsQuoteResponse {
   /** The allowance the sender must have given before sending `tx`; absent for a native token and on a Solana source */
   approval?: LifiIntentsApprovalDTO;
   tx: LifiIntentsTransferTxDTO;
+  /** The gas deposit (NEAR Intents), only when requested; amounts out are in destination native token units */
+  extraGas?: NearIntentsDepositDetailsDTO;
 }
 
 /**
@@ -400,15 +454,23 @@ export type LifiIntentsErrorCode =
   | "AMOUNT_TOO_HIGH"
   | "NO_QUOTE"
   | "INVALID_REQUEST"
-  | "UPSTREAM_ERROR";
+  | "UPSTREAM_ERROR"
+  | IntentsExtraGasErrorCode;
 
 export interface LifiIntentsErrorResponse {
   code: LifiIntentsErrorCode;
   message: string;
-  /** `AMOUNT_TOO_LOW`: the least accepted integer amount in source token units, fee included */
+  /**
+   * `AMOUNT_TOO_LOW`: the least accepted integer amount in source token units, fee included.
+   * `EXTRA_GAS_AMOUNT_TOO_LOW`: the minimum of the gas deposit, integer in the paying token units
+   */
   minAmount?: string;
+  /** `EXTRA_GAS_AMOUNT_TOO_LOW`: the minimum of the gas deposit in USD */
+  minAmountUsd?: string;
   /** `AMOUNT_TOO_HIGH`: the greatest accepted integer amount in source token units, fee included */
   maxAmount?: string;
+  /** `EXTRA_GAS_AMOUNT_TOO_HIGH`: the most a gas deposit may cost, USD */
+  maxAmountUsd?: string;
 }
 
 export interface GasBalanceResponse {

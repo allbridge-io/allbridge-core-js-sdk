@@ -229,6 +229,52 @@ export class LifiIntentsQuoteError extends SdkRootError {
 }
 
 /**
+ * Extra gas is not available for this `Messenger.NEAR_INTENTS` or `Messenger.LIFI_INTENTS` transfer: it cannot be
+ * delivered on the destination chain or paid with the chosen currency, it is switched off, or NEAR Intents has no quote
+ * for it. Nothing was created: retry without extra gas.
+ */
+export class IntentsExtraGasNotAvailableError extends SdkRootError {
+  constructor(message?: string) {
+    super(ErrorCode.INTENTS_EXTRA_GAS_NOT_AVAILABLE_ERROR, message);
+  }
+}
+
+/**
+ * The extra gas amount of a `Messenger.NEAR_INTENTS` or `Messenger.LIFI_INTENTS` transfer is below the minimum.
+ */
+export class IntentsExtraGasAmountTooLowError extends SdkRootError {
+  /**
+   * Minimum amount, integer in the units of the token that pays for the gas. Optional.
+   */
+  public minAmount?: string;
+  /**
+   * Minimum amount in USD. Optional.
+   */
+  public minAmountUsd?: string;
+
+  constructor(message?: string, minAmount?: string, minAmountUsd?: string) {
+    super(ErrorCode.INTENTS_EXTRA_GAS_AMOUNT_TOO_LOW_ERROR, message);
+    this.minAmount = minAmount;
+    this.minAmountUsd = minAmountUsd;
+  }
+}
+
+/**
+ * The extra gas of a `Messenger.NEAR_INTENTS` or `Messenger.LIFI_INTENTS` transfer costs more than allowed.
+ */
+export class IntentsExtraGasAmountTooHighError extends SdkRootError {
+  /**
+   * The most extra gas may cost, in USD. Optional.
+   */
+  public maxAmountUsd?: string;
+
+  constructor(message?: string, maxAmountUsd?: string) {
+    super(ErrorCode.INTENTS_EXTRA_GAS_AMOUNT_TOO_HIGH_ERROR, message);
+    this.maxAmountUsd = maxAmountUsd;
+  }
+}
+
+/**
  * @deprecated Do not use.
  */
 export class YieldDoesNotSupportedError extends SdkRootError {
@@ -273,6 +319,9 @@ export enum ErrorCode {
   LIFI_INTENTS_AMOUNT_TOO_HIGH_ERROR = "LifiIntentsAmountTooHighError",
   LIFI_INTENTS_NO_QUOTE_ERROR = "LifiIntentsNoQuoteError",
   LIFI_INTENTS_QUOTE_ERROR = "LifiIntentsQuoteError",
+  INTENTS_EXTRA_GAS_NOT_AVAILABLE_ERROR = "IntentsExtraGasNotAvailableError",
+  INTENTS_EXTRA_GAS_AMOUNT_TOO_LOW_ERROR = "IntentsExtraGasAmountTooLowError",
+  INTENTS_EXTRA_GAS_AMOUNT_TOO_HIGH_ERROR = "IntentsExtraGasAmountTooHighError",
   /**
    * @deprecated Do not use.
    */
