@@ -99,7 +99,7 @@ export class DefaultBridgeService implements BridgeService {
     private params: AllbridgeCoreSdkOptions,
     private tokenService: TokenService,
     private nearIntentsService: NearIntentsService = new DefaultNearIntentsService(api, nodeRpcUrlsConfig, params),
-    private lifiIntentsService: LifiIntentsService = new DefaultLifiIntentsService(api)
+    private lifiIntentsService: LifiIntentsService = new DefaultLifiIntentsService(api, nodeRpcUrlsConfig, params)
   ) {
     this.rawTxBuilder = new DefaultRawBridgeTransactionBuilder(
       api,
@@ -166,7 +166,10 @@ export class DefaultBridgeService implements BridgeService {
         throw nearIntentsSendNotSupportedError(params.sourceToken.chainSymbol);
       }
       assertNearIntentsSendParams(params);
-      const { rawTransaction, deposit } = await this.nearIntentsService.buildSendTransaction(params, provider);
+      const { rawTransaction, deposit } = await this.nearIntentsService.buildSendTransaction(
+        { ...params, extraGas: undefined },
+        provider
+      );
       const response = await chainBridgeService.sendRawTransaction(rawTransaction);
       await this.nearIntentsService.submitDeposit({
         depositAddress: deposit.depositAddress,
@@ -180,7 +183,7 @@ export class DefaultBridgeService implements BridgeService {
         throw lifiIntentsSendNotSupportedError(params.sourceToken.chainSymbol);
       }
       assertLifiIntentsSendParams(params);
-      const { rawTransaction } = await this.lifiIntentsService.buildSendTransaction(params);
+      const { rawTransaction } = await this.lifiIntentsService.buildSendTransaction({ ...params, extraGas: undefined });
       return chainBridgeService.sendRawTransaction(rawTransaction);
     }
     return chainBridgeService.send(params);

@@ -295,6 +295,19 @@ describe("SrbBridgeService", () => {
       expect(operation.destination).toEqual(depositAddress);
     });
 
+    it("takes the sequence number after the next one when sent after a pending transaction", async () => {
+      const xdr = await service.buildRawTransactionTransfer({
+        amount: "13300000",
+        token: usdcToken,
+        fromAccountAddress: fromAddress,
+        toAddress: depositAddress,
+        memo: "memo",
+        afterPendingTransaction: true,
+      });
+
+      expect(decode(xdr).sequence).toEqual("43");
+    });
+
     it("rejects a transfer without a deposit memo", async () => {
       await expect(
         service.buildRawTransactionTransfer({

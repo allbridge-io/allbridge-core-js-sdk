@@ -1,5 +1,6 @@
 import { LifiIntentsSwapType } from "../../client/core-api/core-api.model";
 import { TokenWithChainDetails } from "../../tokens-info";
+import { IntentsExtraGasDeposit, IntentsExtraGasParams, IntentsExtraGasTransaction } from "../intents-extra-gas/models";
 import { RawTransaction } from "../models";
 
 /**
@@ -63,6 +64,13 @@ export interface LifiIntentsCreateOrderParams extends LifiIntentsQuoteParams {
    * On Solana: the wallet (owner) pubkey; the solver pays its associated token account.
    */
   toAccountAddress: string;
+  /**
+   * Extra gas: also creates a gas deposit, a second NEAR Intents deposit that delivers the destination chain's native
+   * currency to the same recipient, see {@link IntentsExtraGasParams}. Paid on top of {@link amount}.
+   * All or nothing: when the gas deposit cannot be created, nothing is created and an `IntentsExtraGas*` error is thrown.
+   * Optional.
+   */
+  extraGas?: IntentsExtraGasParams;
 }
 
 /**
@@ -154,6 +162,11 @@ export interface LifiIntentsOrder {
    * The transaction to sign and send, see {@link LifiIntentsOrderTransaction}
    */
   transaction: LifiIntentsOrderTransaction;
+  /**
+   * The gas deposit, when extra gas was requested, see {@link IntentsExtraGasDeposit}: funded with a transfer of its own
+   * after the main one and before its own deadline. Optional
+   */
+  extraGas?: IntentsExtraGasDeposit;
 }
 
 /**
@@ -187,6 +200,11 @@ export interface LifiIntentsSendParams {
    * and {@link toAccountAddress}.
    */
   lifiIntentsOrder?: LifiIntentsOrder;
+  /**
+   * Extra gas for the order created here, see {@link IntentsExtraGasParams}. Paid on top of {@link amount} with a second
+   * transaction. Optional. Not allowed together with {@link lifiIntentsOrder}, which already says whether it has a gas deposit.
+   */
+  extraGas?: IntentsExtraGasParams;
 }
 
 /**
@@ -203,4 +221,10 @@ export interface LifiIntentsSendTransaction {
    * The order the transaction opens
    */
   order: LifiIntentsOrder;
+  /**
+   * The transaction that funds the gas deposit, when the order has one. Sign and send it after {@link rawTransaction} and
+   * before its own `deposit.deadline`, see {@link IntentsExtraGasTransaction}. A failed or skipped gas transfer does not
+   * affect the main transfer.
+   */
+  extraGas?: IntentsExtraGasTransaction;
 }

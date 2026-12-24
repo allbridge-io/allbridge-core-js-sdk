@@ -27,6 +27,7 @@ Provides an easy integration with the Allbridge Core bridge for DApps in the bro
     - [X_RESERVE](#x_reserve)
     - [NEAR_INTENTS](#near_intents)
     - [LIFI_INTENTS](#lifi_intents)
+    - [Extra gas of NEAR_INTENTS and LIFI_INTENTS](#extra-gas-of-near_intents-and-lifi_intents)
   - [4.1 Approve the transfer of tokens](#41-approve-the-transfer-of-tokens-only-for-evm-tron)
   - [4.2 Send Tokens](#42-send-tokens)
   - [Full example](#full-example)
@@ -108,6 +109,8 @@ Every token is returned as a `TokenWithChainDetails` object. Besides the general
 | `xReserve`                        | token is supported by xReserve     | xReserve bridge contract address (the approve spender), `feeShare` and `feeConst` |
 | `nearIntents`                     | token is supported by NEAR Intents | NEAR Intents (1Click) `assetId` of the token                                     |
 | `lifiIntents`                     | token is on a LI.FI Intents route  | `bridgeAddress` (the approve spender, source chains only) and `destinations`      |
+| `isNative`                        | token is the chain's native token  | A native currency transfer, no approval is needed                                |
+| `usdPrice`                        | NEAR Intents token with a price    | USD price of one whole token, for estimates only                                 |
 | `transferTime`                    | always                             | Average transfer time to other chains, per messenger                             |
 | `abrPayer`                        | chain supports paying fees in ABR  | ABR payer contract address and per-messenger availability                        |
 
@@ -235,7 +238,8 @@ such as Stellar, the transfer carries `deposit.depositMemo`.
 Optionally, pass the deposit transaction to `sdk.nearIntents.submitDeposit({depositAddress, depositMemo, txId})`
 to speed up its processing.
 
-There is no relayer fee and extra gas is not supported by this messenger: `getExtraGasMaxLimits` returns zero limits.
+There is no relayer fee. Extra gas is sent with a second transaction,
+see [Extra gas](#extra-gas-of-near_intents-and-lifi_intents).
 If the transfer cannot be completed, NEAR Intents refunds the deposit to `fromAccountAddress` minus a refund fee
 (`getTransferStatus` reports `refunded` with `refundTxId` and `refundedAmount`).
 
@@ -271,7 +275,8 @@ const {rawTransaction, order} = await sdk.lifiIntents.buildSendTransaction({
 ```
 
 `bridge.rawTxBuilder.send` with `Messenger.LIFI_INTENTS` does the same and returns only the raw transaction.
-The gas fee is zero and extra gas is not supported by this messenger: `getExtraGasMaxLimits` returns zero limits.
+The gas fee is zero. Extra gas is sent with a second transaction,
+see [Extra gas](#extra-gas-of-near_intents-and-lifi_intents).
 An unfilled order is refunded to the sender by LI.FI (`getTransferStatus` reports `refunded`); the Allbridge fee is not refunded.
 
 From Solana no approval is needed: `buildSendTransaction` returns an unsigned `VersionedTransaction`
@@ -291,6 +296,58 @@ if (!(await sdk.utils.sol.hasTokenAccount(toAddress, destinationToken))) {
 Examples:
 [***EVM***](https://github.com/allbridge-io/allbridge-core-js-sdk/blob/main/examples/src/examples/bridge/evm/evm-build-send-tx-lifi-intents.ts),
 [***Solana***](https://github.com/allbridge-io/allbridge-core-js-sdk/blob/main/examples/src/examples/bridge/solana/sol-build-send-tx-lifi-intents.ts)
+
+#### Extra gas of NEAR_INTENTS and LIFI_INTENTS
+
+Extra gas of these messengers is a second, ordinary NEAR Intents deposit: it delivers the native currency of the
+destination chain to the same recipient and is funded with a **second transaction**. It is paid on top of the transfer
+amount, nothing is deducted from it. Pass `extraGas` to `buildSendTransaction` (or to `createDeposit` / `createOrder`):
+
+```ts
+const {rawTransaction, extraGas} = await sdk.nearIntents.buildSendTransaction({ // or sdk.lifiIntents
+  amount,
+  fromAccountAddress: fromAddress,
+  toAccountAddress: toAddress,
+  sourceToken,
+  destinationToken,
+  extraGas: {
+    amount: "0.001",
+    // "EXACT_INPUT" (default): the amount to pay, "EXACT_OUTPUT": the amount of gas to receive
+    swapType: "EXACT_INPUT",
+    // WITH_NATIVE_CURRENCY (default) or WITH_STABLECOIN (the source token)
+    paymentMethod: FeePaymentMethod.WITH_NATIVE_CURRENCY,
+  },
+});
+// 1. sign and send rawTransaction
+// 2. then sign and send extraGas.rawTransaction before extraGas.deposit.deadline
+// 3. optionally speed it up: sdk.nearIntents.submitDeposit({
+//      depositAddress: extraGas.deposit.depositAddress, depositMemo: extraGas.deposit.depositMemo, txId
+//    })
+```
+
+- **Order**: send the main transaction first. On Stellar the gas transaction takes the next sequence number, so it is not
+  valid before the main one. Raw transactions of some chains expire within a minute or a few (Solana, Tron, Stellar):
+  sign the second one right after the first, or build it once the main one is on chain:
+  `sdk.nearIntents.buildExtraGasTransaction({deposit: extraGas.deposit, fromAccountAddress})` (it serves the gas deposit
+  of a LI.FI Intents order as well).
+- **Not atomic**: a failed or skipped gas transaction does not affect the transfer, and each deposit is refunded on its own.
+- **In the explorer** the gas transfer is a separate NEAR Intents transfer, with its own status.
+- **Creation is all or nothing**: when the gas deposit cannot be created, no transfer is created either and a typed error is
+  thrown: `IntentsExtraGasNotAvailableError`, `IntentsExtraGasAmountTooLowError` (`minAmount`, `minAmountUsd`) or
+  `IntentsExtraGasAmountTooHighError` (`maxAmountUsd`). Retry without `extraGas`.
+- **Limits are estimates**: `getExtraGasMaxLimits` converts a USD cap with the USD prices of the tokens. The binding amounts
+  are those of `extraGas.deposit`. Zero limits mean that the route cannot carry extra gas.
+- `bridge.rawTxBuilder.send` returns one transaction, so it rejects `extraGas` for these messengers.
+
+`sdk.nearIntents.getExtraGasQuote` returns the amounts to show before the transfer, for LI.FI Intents routes as well:
+
+```ts
+const quote = await sdk.nearIntents.getExtraGasQuote({sourceToken, destinationToken, extraGas: {amount: "0.001"}});
+console.log(`${quote.amountIn} ${quote.sourceToken.symbol} -> ${quote.amountOut} ${quote.destinationToken.symbol}`);
+```
+
+Example:
+[***EVM (LI.FI Intents)***](https://github.com/allbridge-io/allbridge-core-js-sdk/blob/main/examples/src/examples/bridge/evm/evm-build-send-tx-lifi-intents-extra-gas.ts)
 
 ### 4.1 Approve the transfer of tokens (only for Evm, Tron)
 
@@ -509,6 +566,8 @@ console.log(stablecoin);
 Extra gas is an additional amount of the destination chain currency that can be delivered together with the transfer
 (see `extraGas` in `SendParams`). SDK method `getExtraGasMaxLimits` returns the maximum extra gas value for every
 gas fee payment method, as well as the maximum amount that can be received on the destination chain.
+For `Messenger.NEAR_INTENTS` and `Messenger.LIFI_INTENTS` the values are estimates and extra gas is requested differently,
+see [Extra gas of NEAR_INTENTS and LIFI_INTENTS](#extra-gas-of-near_intents-and-lifi_intents).
 
 ```ts
 const extraGasLimits = await sdk.getExtraGasMaxLimits(

@@ -106,7 +106,7 @@ export class AllbridgeCoreSdkService {
     this.api = new AllbridgeCoreClientFilteredImpl(coreClientPoolInfoCaching, params);
     this.tokenService = new DefaultTokenService(this.api, nodeRpcUrlsConfig, params);
     this.nearIntents = new DefaultNearIntentsService(this.api, nodeRpcUrlsConfig, params);
-    this.lifiIntents = new DefaultLifiIntentsService(this.api);
+    this.lifiIntents = new DefaultLifiIntentsService(this.api, nodeRpcUrlsConfig, params);
     this.bridge = new DefaultBridgeService(
       this.api,
       nodeRpcUrlsConfig,
