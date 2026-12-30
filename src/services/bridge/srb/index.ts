@@ -154,11 +154,12 @@ export class SrbBridgeService extends ChainBridgeService {
    * Builds a classic Stellar `payment` of `amount` to `params.toAddress` with `params.memo` as the text memo:
    * XLM when `token.isNative`, otherwise the classic asset behind the Soroban token
    * (`token.originTokenAddress` = `CODE:ISSUER`). Used for `Messenger.NEAR_INTENTS` deposits.
+   * With `params.afterPendingTransaction` it takes the sequence number after the next one.
    * @returns the transaction XDR
    * @throws SdkError if `params.memo` is missing: NEAR Intents cannot attribute a Stellar deposit without it
    */
   async buildRawTransactionTransfer(params: TxTransferParams): Promise<RawTransaction> {
-    const { amount, token, fromAccountAddress, toAddress, memo } = params;
+    const { amount, token, fromAccountAddress, toAddress, memo, afterPendingTransaction } = params;
     if (!memo) {
       throw new SdkError("Stellar transfer requires a deposit memo");
     }
@@ -166,6 +167,9 @@ export class SrbBridgeService extends ChainBridgeService {
 
     const stellar = new Horizon.Server(this.nodeRpcUrlsConfig.getNodeRpcUrl(ChainSymbol.STLR));
     const sourceAccount = await stellar.loadAccount(fromAccountAddress);
+    if (afterPendingTransaction) {
+      sourceAccount.incrementSequenceNumber();
+    }
     const inclusionFee = await getStellarInclusionFee(this.nodeRpcUrlsConfig.getNodeRpcUrl(ChainSymbol.SRB));
     return new TransactionBuilder(sourceAccount, {
       fee: inclusionFee.toString(10),

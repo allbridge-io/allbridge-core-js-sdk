@@ -400,6 +400,8 @@ describe("NEAR Intents", () => {
     beforeEach(() => {
       nearIntentsService = {
         getQuote: jest.fn(),
+        getExtraGasQuote: jest.fn(),
+        buildExtraGasTransaction: jest.fn(),
         createDeposit: jest.fn(),
         submitDeposit: jest.fn().mockResolvedValue(undefined),
         buildSendTransaction: jest.fn().mockResolvedValue({ rawTransaction: { txID: "raw" }, deposit }),

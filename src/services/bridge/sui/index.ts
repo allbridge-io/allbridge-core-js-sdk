@@ -55,10 +55,12 @@ export class SuiBridgeService extends ChainBridgeService {
    * Builds a coin transfer of `amount` to `params.toAddress`: SUI split from the gas coin when `token.isNative`,
    * otherwise a coin of the `token.originTokenAddress` type taken from the sender's coins.
    * Used for `Messenger.NEAR_INTENTS` deposits.
+   * With `params.afterPendingTransaction` the coins are not picked now (the pending transaction would change them):
+   * the JSON keeps the `CoinWithBalance` intent, which `Transaction.from(json)` resolves when it is built to be signed.
    * @returns the transaction JSON
    */
   async buildRawTransactionTransfer(params: TxTransferParams): Promise<RawSuiTransaction> {
-    const { amount, token, fromAccountAddress, toAddress } = params;
+    const { amount, token, fromAccountAddress, toAddress, afterPendingTransaction } = params;
     let coinType: string | undefined;
     if (!token.isNative) {
       coinType = token.originTokenAddress;
@@ -70,7 +72,10 @@ export class SuiBridgeService extends ChainBridgeService {
     tx.setSender(fromAccountAddress);
     const coin = coinWithBalance(coinType ? { balance: BigInt(amount), type: coinType } : { balance: BigInt(amount) });
     tx.transferObjects([coin], toAddress);
-    return await tx.toJSON({ client: this.client });
+    return await tx.toJSON({
+      client: this.client,
+      ...(afterPendingTransaction && { supportedIntents: ["CoinWithBalance"] }),
+    });
   }
 
   /** @deprecated Do not use. */

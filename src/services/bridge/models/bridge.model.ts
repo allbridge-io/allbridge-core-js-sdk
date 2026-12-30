@@ -131,6 +131,9 @@ export interface SendParams extends BaseSendParams {
    * If {@link gasFeePaymentMethod} is {@link FeePaymentMethod#WITH_ABR} then
    * it is amount of the ABR token.
    *
+   * Rejected with {@link Messenger.NEAR_INTENTS} and {@link Messenger.LIFI_INTENTS}, whose extra gas takes a second
+   * transaction: use `nearIntents.buildSendTransaction` or `lifiIntents.buildSendTransaction` with `extraGas`.
+   *
    * Optional.
    */
   extraGas?: string;
@@ -234,6 +237,13 @@ export interface TxTransferParams {
    * Transfer memo, required by some chains (e.g. the Stellar deposit memo)
    */
   memo?: string;
+  /**
+   * True for a transfer to be sent right after another transaction of the same sender that is not on chain yet
+   * (the gas transfer of an intent transfer). Matters where a transaction depends on the sender's state:
+   * - Stellar: takes the sequence number after the next one;
+   * - Sui: leaves the coin selection to the build of the transaction, since the first one changes the coins.
+   */
+  afterPendingTransaction?: boolean;
 }
 
 /**

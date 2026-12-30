@@ -5,6 +5,7 @@ import {
   PoolInfo,
   PoolInfoMap,
   PoolKeyObject,
+  TokenWithChainDetails,
   TokenWithChainDetailsWithFlags,
 } from "../../tokens-info";
 import { mapChainDetailsMapToPoolKeyObjects, mapPoolKeyObjectToPoolKey } from "./core-api-mapper";
@@ -57,6 +58,10 @@ export class AllbridgeCoreClientPoolInfoCaching implements AllbridgeCoreClientWi
 
   async tokens(): Promise<TokenWithChainDetailsWithFlags[]> {
     return await this.client.tokens();
+  }
+
+  getChainTokens(chainSymbol: string): Promise<TokenWithChainDetails[]> {
+    return this.client.getChainTokens(chainSymbol);
   }
 
   getTransferStatus(chainSymbol: string, txId: string): Promise<TransferStatusResponse> {

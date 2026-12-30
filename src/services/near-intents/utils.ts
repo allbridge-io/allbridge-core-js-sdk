@@ -51,12 +51,15 @@ export function assertNearIntentsRoute(sourceToken: TokenWithChainDetails, desti
 }
 
 /**
- * NEAR Intents transfers have no relayer fee and no extra gas: rejects a positive `fee` or `extraGas`.
+ * Checks the params of `bridge.send` and `bridge.rawTxBuilder.send`: rejects a positive `fee` (there is no relayer fee)
+ * and extra gas (it takes a second transaction, and these methods return one).
  * @internal
  */
 export function assertNearIntentsSendParams(params: SendParams) {
-  if (params.extraGas && Big(params.extraGas).gt(0)) {
-    throw new InvalidGasFeePaymentOptionError("NEAR Intents transfers do not support extra gas");
+  if ((params.extraGas && Big(params.extraGas).gt(0)) || params.nearIntentsDeposit?.extraGas) {
+    throw new InvalidGasFeePaymentOptionError(
+      "Extra gas of NEAR Intents transfers is sent with a second transaction: use nearIntents.buildSendTransaction with extraGas"
+    );
   }
   if (params.fee && Big(params.fee).gt(0)) {
     throw new InvalidGasFeePaymentOptionError("NEAR Intents transfers have no relayer fee: omit 'fee' or pass 0");

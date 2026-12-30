@@ -1,5 +1,8 @@
 import { Axios, AxiosHeaders, create, isAxiosError } from "axios";
 import {
+  IntentsExtraGasAmountTooHighError,
+  IntentsExtraGasAmountTooLowError,
+  IntentsExtraGasNotAvailableError,
   InvalidMessengerOptionError,
   LifiIntentsAmountTooHighError,
   LifiIntentsAmountTooLowError,
@@ -84,11 +87,38 @@ export interface ApiClient {
 }
 
 /**
+ * Maps the `EXTRA_GAS_*` error codes shared by the NEAR Intents deposit and the LI.FI Intents order.
+ * @returns undefined for any other code
+ */
+function mapExtraGasError(
+  body: Partial<NearIntentsErrorResponse | LifiIntentsErrorResponse>,
+  message: string | undefined
+): Error | undefined {
+  switch (body.code) {
+    case "EXTRA_GAS_NOT_AVAILABLE":
+      return new IntentsExtraGasNotAvailableError(message ?? "Extra gas is not available for this transfer");
+    case "EXTRA_GAS_AMOUNT_TOO_LOW":
+      return new IntentsExtraGasAmountTooLowError(
+        message ?? "Extra gas amount is too low",
+        body.minAmount,
+        body.minAmountUsd
+      );
+    case "EXTRA_GAS_AMOUNT_TOO_HIGH":
+      return new IntentsExtraGasAmountTooHighError(message ?? "Extra gas amount is too high", body.maxAmountUsd);
+    default:
+      return undefined;
+  }
+}
+
+/**
  * Maps an error of a Core API `/near-intents/*` call to a typed SDK error:
  * - HTTP 404 -> {@link NearIntentsDoesNotSupportedError}
  * - `AMOUNT_TOO_LOW` -> {@link NearIntentsAmountTooLowError} (with `minAmount` / `minAmountUsd` when known)
  * - `NO_LIQUIDITY` -> {@link NearIntentsNoLiquidityError}
  * - `FAILED_TO_GET_QUOTE`, `UPSTREAM_ERROR` or HTTP 502 -> {@link NearIntentsQuoteError}
+ * - `EXTRA_GAS_NOT_AVAILABLE` -> {@link IntentsExtraGasNotAvailableError}
+ * - `EXTRA_GAS_AMOUNT_TOO_LOW` -> {@link IntentsExtraGasAmountTooLowError} (with `minAmount` / `minAmountUsd` when known)
+ * - `EXTRA_GAS_AMOUNT_TOO_HIGH` -> {@link IntentsExtraGasAmountTooHighError} (with `maxAmountUsd` when known)
  *
  * Any other error is returned unchanged.
  * @internal
@@ -113,6 +143,10 @@ export function mapNearIntentsError(error: unknown): unknown {
     case "UPSTREAM_ERROR":
       return new NearIntentsQuoteError(message ?? "Failed to get NEAR Intents quote", body.code);
   }
+  const extraGasError = mapExtraGasError(body, message);
+  if (extraGasError) {
+    return extraGasError;
+  }
   if (status === 404) {
     return new NearIntentsDoesNotSupportedError(message ?? "Such route does not support NEAR Intents protocol");
   }
@@ -129,6 +163,7 @@ export function mapNearIntentsError(error: unknown): unknown {
  * - `AMOUNT_TOO_HIGH` -> {@link LifiIntentsAmountTooHighError} (with `maxAmount` when known)
  * - `NO_QUOTE` -> {@link LifiIntentsNoQuoteError}
  * - `INVALID_REQUEST`, `UPSTREAM_ERROR` or HTTP 502 -> {@link LifiIntentsQuoteError}
+ * - `EXTRA_GAS_*` -> the same errors as {@link mapNearIntentsError}
  *
  * Any other error is returned unchanged.
  * @internal
@@ -152,6 +187,10 @@ export function mapLifiIntentsError(error: unknown): unknown {
     case "INVALID_REQUEST":
     case "UPSTREAM_ERROR":
       return new LifiIntentsQuoteError(message ?? "Failed to get LI.FI Intents quote", body.code);
+  }
+  const extraGasError = mapExtraGasError(body, message);
+  if (extraGasError) {
+    return extraGasError;
   }
   if (status === 404) {
     return new LifiIntentsDoesNotSupportedError(message ?? "Such route does not support LI.FI Intents protocol");
@@ -239,6 +278,7 @@ export class ApiClientImpl implements ApiClient {
       sourceNativeTokenPrice: data.sourceNativeTokenPrice,
       abrExchangeRate: data.abrExchangeRate,
       adminFeeShareWithExtras: data.adminFeeShareWithExtras,
+      extraGasMaxUsd: data.extraGasMaxUsd,
     };
   }
 

@@ -29,6 +29,7 @@ import {
 import { ChainDetailsMap, TokenWithChainDetails } from "../../tokens-info";
 import { convertAmountPrecision, convertFloatAmountToInt, convertIntAmountToFloat } from "../../utils/calculation";
 import { assertNever } from "../../utils/utils";
+import { estimateExtraGasLimits } from "../intents-extra-gas/utils";
 import { lifiIntentsNotABridgeContractError } from "../lifi-intents/utils";
 import { nearIntentsNotABridgeContractError } from "../near-intents/utils";
 import {
@@ -654,17 +655,28 @@ export async function getExtraGasMaxLimits(
       [AmountFormat.FLOAT]: "0",
     });
 
+    const intentsLimits =
+      messenger === Messenger.X_RESERVE
+        ? undefined
+        : await estimateExtraGasLimits(
+            sourceChainToken,
+            destinationChainToken,
+            transactionCostResponse.extraGasMaxUsd,
+            api
+          );
+
     return {
-      extraGasMax: {
+      extraGasMax: intentsLimits?.extraGasMax ?? {
         [FeePaymentMethod.WITH_NATIVE_CURRENCY]: getZeroAmountFormatted(),
       },
       destinationChain: {
-        gasAmountMax: getZeroAmountFormatted(),
+        // not capped by txCostAmount.maxAmount: that is the relayer's limit of the bridge messengers
+        gasAmountMax: intentsLimits?.gasAmountMax ?? getZeroAmountFormatted(),
         swap: swap,
         transfer: transfer,
       },
-      exchangeRate: transactionCostResponse.exchangeRate,
-      sourceNativeTokenPrice: transactionCostResponse.sourceNativeTokenPrice,
+      exchangeRate: intentsLimits?.exchangeRate ?? transactionCostResponse.exchangeRate,
+      sourceNativeTokenPrice: intentsLimits?.sourceNativeTokenPrice ?? transactionCostResponse.sourceNativeTokenPrice,
     };
   }
 

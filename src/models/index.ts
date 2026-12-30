@@ -35,6 +35,14 @@ export {
   NearIntentsSendParams,
   NearIntentsSendTransaction,
 } from "../services/near-intents/models";
+export {
+  IntentsExtraGasParams,
+  IntentsExtraGasDeposit,
+  IntentsExtraGasTransaction,
+  IntentsExtraGasTransactionParams,
+  IntentsExtraGasQuoteParams,
+  IntentsExtraGasQuote,
+} from "../services/intents-extra-gas/models";
 export { LifiIntentsService } from "../services/lifi-intents/index";
 export { isLifiIntentsRouteSupported } from "../services/lifi-intents/utils";
 export { isValidCctpStellarRecipient } from "../services/bridge/cctp-utils";
@@ -203,7 +211,10 @@ export type ExtraGasMaxLimits = {
 export type ExtraGasMaxLimit = AmountFormatted;
 
 /**
- * Provide extra gas information
+ * Provide extra gas information.
+ *
+ * For {@link Messenger.NEAR_INTENTS} and {@link Messenger.LIFI_INTENTS} all limits and rates are estimates from the USD
+ * prices of the token info; the binding amounts are those of the gas deposit, see {@link IntentsExtraGasDeposit}.
  */
 export interface ExtraGasMaxLimitResponse {
   /**

@@ -85,16 +85,18 @@ export function assertLifiIntentsRoute(sourceToken: TokenWithChainDetails, desti
 }
 
 /**
- * LI.FI Intents transfers have no relayer fee and no extra gas: rejects a positive `fee` or `extraGas`
- * and paying with ABR (the zero fee can be "paid" with the native currency or the stablecoin, as `getGasFeeOptions` offers).
+ * Checks the params of `bridge.send` and `bridge.rawTxBuilder.send`: rejects a positive `fee` (there is no relayer fee),
+ * extra gas (it takes a second transaction, and these methods return one) and paying with ABR (the zero fee can be "paid" with the native currency or the stablecoin, as `getGasFeeOptions` offers).
  * @internal
  */
 export function assertLifiIntentsSendParams(params: SendParams) {
   if (params.gasFeePaymentMethod === FeePaymentMethod.WITH_ABR) {
     throw new InvalidGasFeePaymentOptionError("LI.FI Intents transfers cannot pay the fee with ABR");
   }
-  if (params.extraGas && Big(params.extraGas).gt(0)) {
-    throw new InvalidGasFeePaymentOptionError("LI.FI Intents transfers do not support extra gas");
+  if ((params.extraGas && Big(params.extraGas).gt(0)) || params.lifiIntentsOrder?.extraGas) {
+    throw new InvalidGasFeePaymentOptionError(
+      "Extra gas of LI.FI Intents transfers is sent with a second transaction: use lifiIntents.buildSendTransaction with extraGas"
+    );
   }
   if (params.fee && Big(params.fee).gt(0)) {
     throw new InvalidGasFeePaymentOptionError("LI.FI Intents transfers have no relayer fee: omit 'fee' or pass 0");
